@@ -189,17 +189,29 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=/MANIFEST:NO");
         verify_sherpa_directml_libs();
         sync_ort_directml_dll();
-        println!(
-            "cargo:rustc-link-search=native=C:\\ffmpeg\\vcpkg\\installed\\x64-windows-static\\lib"
-        );
-        println!("cargo:rustc-link-lib=static=avcodec");
-        println!("cargo:rustc-link-lib=static=avdevice");
-        println!("cargo:rustc-link-lib=static=avfilter");
-        println!("cargo:rustc-link-lib=static=avformat");
-        println!("cargo:rustc-link-lib=static=avutil");
-        println!("cargo:rustc-link-lib=static=swresample");
-        println!("cargo:rustc-link-lib=static=swscale");
 
+
+        let ffmpeg_lib_dir = std::env::var("FFMPEG_LIB_DIR")
+            .expect("FFMPEG_LIB_DIR must point to the vcpkg FFmpeg lib directory");
+        let ffmpeg_lib_path = Path::new(&ffmpeg_lib_dir);
+        let ffmpeg_libs = [
+            "avcodec", "avdevice", "avfilter", "avformat",
+            "avutil", "swresample", "swscale",
+        ];
+
+        for library in ffmpeg_libs {
+            let library_file = ffmpeg_lib_path.join(format!("{library}.lib"));
+            if !library_file.is_file() {
+                panic!("Required FFmpeg library missing: {}", library_file.display());
+            }
+        }
+
+        println!("cargo:rerun-if-env-changed=FFMPEG_LIB_DIR");
+        println!("cargo:rustc-link-search=native={}", ffmpeg_lib_path.display());
+
+        for library in ffmpeg_libs {
+            println!("cargo:rustc-link-lib=static={library}");
+        }
         println!("cargo:rustc-link-lib=ole32");
         println!("cargo:rustc-link-lib=oleaut32");
         println!("cargo:rustc-link-lib=strmiids");

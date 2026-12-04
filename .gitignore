@@ -78,3 +78,10 @@ src-tauri/resources/win-runtime/*
 # Fast Cargo build cache (npm run tauri:build:fast sets CARGO_TARGET_DIR=target-fast)
 target-fast/
 .env.sentry-build-plugin
+
+# Local vcpkg build tools
+/tools/vcpkg/
+
+# Temporary configuration backups
+*.backup
+*.before-shared-ffmpeg.bak
