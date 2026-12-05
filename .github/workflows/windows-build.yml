@@ -1,3 +1,4 @@
+
 name: OpenClip Windows Cloud Build
 
 on:
@@ -135,6 +136,7 @@ jobs:
 
           "ORT_NATIVE_DIR=$ortNative" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "DIRECTML_DLL_PATH=$($directMlDll.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
           $ortDestination = Join-Path $env:GITHUB_WORKSPACE "third_party\onnxruntime-directml\1.23.0\runtimes\win-x64\native"
           New-Item -ItemType Directory -Force -Path $ortDestination | Out-Null
           Copy-Item (Join-Path $ortNative "onnxruntime.dll") $ortDestination -Force
@@ -151,7 +153,40 @@ jobs:
             throw "Sherpa DirectML import library is missing."
           }
 
+          if (!(Test-Path (Join-Path $env:ORT_NATIVE_DIR "onnxruntime.dll"))) {
+            throw "ONNX Runtime DLL is missing."
+          }
+
           "SHERPA_ONNX_LIB_DIR=$sherpaLib" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+          # Stage runtime DLLs before the Rust build.
+          $runtimeDir = Join-Path $env:GITHUB_WORKSPACE "src-tauri\resources\win-runtime"
+          New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
+
+          Get-ChildItem $sherpaLib -Filter "*.dll" -File |
+            ForEach-Object {
+              Copy-Item $_.FullName $runtimeDir -Force
+            }
+
+          Get-ChildItem $env:ORT_NATIVE_DIR -Filter "*.dll" -File |
+            Where-Object { $_.Name -ne "onnxruntime.dll" } |
+            ForEach-Object {
+              Copy-Item $_.FullName $runtimeDir -Force
+            }
+
+          Copy-Item (Join-Path $env:ORT_NATIVE_DIR "onnxruntime.dll") `
+            (Join-Path $runtimeDir "onnxruntime_ort.dll") -Force
+
+          Copy-Item $env:DIRECTML_DLL_PATH $runtimeDir -Force
+
+          Write-Host "Staged Windows runtime DLLs:"
+          Get-ChildItem $runtimeDir -Filter "*.dll" -File |
+            Select-Object -ExpandProperty Name
+
+          if (!(Get-ChildItem $runtimeDir -Filter "*.dll" -File)) {
+            throw "No Windows runtime DLL files were staged."
+          }
+
           $profileDir = Join-Path $env:GITHUB_WORKSPACE "src-tauri\target-fast\release"
           New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
           Copy-Item $env:DIRECTML_DLL_PATH $profileDir -Force
@@ -168,8 +203,6 @@ jobs:
             throw "OpenClip executable was not produced."
           }
 
-          # Copy ONNX Runtime supporting DLLs, excluding its original
-          # onnxruntime.dll because build.rs stages it as onnxruntime_ort.dll.
           Get-ChildItem $env:ORT_NATIVE_DIR -Filter "*.dll" -File |
             Where-Object { $_.Name -ne "onnxruntime.dll" } |
             ForEach-Object {
@@ -182,6 +215,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $package | Out-Null
 
           Copy-Item (Join-Path $profile "open-clipper.exe") $package
+
           Get-ChildItem $profile -Filter "*.dll" -File |
             ForEach-Object {
               Copy-Item $_.FullName $package -Force
