@@ -48,7 +48,7 @@ jobs:
         run: |
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
 
-          git clone --depth 1 https://github.com/microsoft/vcpkg.git $vcpkgRoot
+          git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git $vcpkgRoot
 
           & "$vcpkgRoot\bootstrap-vcpkg.bat" -disableMetrics
 
