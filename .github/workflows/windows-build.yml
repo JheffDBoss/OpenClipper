@@ -1,4 +1,3 @@
-
 name: OpenClip Windows Cloud Build
 
 on:
@@ -14,32 +13,26 @@ jobs:
   windows-build:
     runs-on: windows-2022
     timeout-minutes: 180
-
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
-
       - name: Setup MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-
       - name: Install Node dependencies
         run: npm ci
 
@@ -47,44 +40,20 @@ jobs:
         shell: pwsh
         run: |
           $vcpkgRoot = Join-Path $env:RUNNER_TEMP "vcpkg"
-
           git clone --depth 1 --branch 2025.10.17 https://github.com/microsoft/vcpkg.git $vcpkgRoot
-
           & "$vcpkgRoot\bootstrap-vcpkg.bat" -disableMetrics
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "vcpkg bootstrap failed."
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg bootstrap failed." }
           $env:VCPKG_ROOT = $vcpkgRoot
           $env:VCPKG_DEFAULT_TRIPLET = "x64-windows-static"
           $env:VCPKGRS_TRIPLET = "x64-windows-static"
-
           & "$vcpkgRoot\vcpkg.exe" install "ffmpeg[avcodec,avdevice,avfilter,avformat,swresample,swscale]:x64-windows-static" --disable-metrics
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Static FFmpeg installation failed."
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "Static FFmpeg installation failed." }
           $installed = Join-Path $vcpkgRoot "installed\x64-windows-static"
           $libDir = Join-Path $installed "lib"
-
-          $required = @(
-            "avcodec.lib",
-            "avdevice.lib",
-            "avfilter.lib",
-            "avformat.lib",
-            "avutil.lib",
-            "swresample.lib",
-            "swscale.lib"
-          )
-
+          $required = @("avcodec.lib","avdevice.lib","avfilter.lib","avformat.lib","avutil.lib","swresample.lib","swscale.lib")
           foreach ($name in $required) {
-            if (!(Test-Path (Join-Path $libDir $name))) {
-              throw "Missing FFmpeg library: $name"
-            }
+            if (!(Test-Path (Join-Path $libDir $name))) { throw "Missing FFmpeg library: $name" }
           }
-
           "VCPKG_ROOT=$vcpkgRoot" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VCPKG_DEFAULT_TRIPLET=x64-windows-static" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VCPKGRS_TRIPLET=x64-windows-static" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
@@ -95,48 +64,30 @@ jobs:
         shell: pwsh
         run: |
           $project = Join-Path $env:RUNNER_TEMP "OpenClipOrtDependencies"
-
           dotnet new classlib --framework net8.0 --output $project
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not create temporary NuGet project."
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "Could not create temporary NuGet project." }
           dotnet add $project package Microsoft.ML.OnnxRuntime.DirectML --version 1.23.0
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not add ONNX Runtime DirectML package."
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "Could not add ONNX Runtime DirectML package." }
           dotnet restore $project
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "ONNX Runtime NuGet restore failed."
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "ONNX Runtime NuGet restore failed." }
           $nuget = Join-Path $env:USERPROFILE ".nuget\packages"
           $ortNative = Join-Path $nuget "microsoft.ml.onnxruntime.directml\1.23.0\runtimes\win-x64\native"
-
-          if (!(Test-Path (Join-Path $ortNative "onnxruntime.dll"))) {
-            throw "ONNX Runtime 1.23 native DLL was not found."
-          }
-
+          if (!(Test-Path (Join-Path $ortNative "onnxruntime.dll"))) { throw "ONNX Runtime 1.23 native DLL was not found." }
           $directMlRoot = Join-Path $nuget "microsoft.ai.directml"
+          if (!(Test-Path $directMlRoot)) { throw "Microsoft.AI.DirectML NuGet dependency was not restored." }
 
-          if (!(Test-Path $directMlRoot)) {
-            throw "Microsoft.AI.DirectML NuGet dependency was not restored."
-          }
-
-          $directMlDll = Get-ChildItem $directMlRoot -Filter "DirectML.dll" -File -Recurse |
+          # Select the x64 DirectML binary explicitly; never select the first DLL found.
+          $directMlDll = Get-ChildItem $directMlRoot -Directory |
+            Sort-Object Name -Descending |
+            ForEach-Object {
+              $candidate = Join-Path $_.FullName "bin\x64-win\DirectML.dll"
+              if (Test-Path $candidate) { Get-Item $candidate }
+            } |
             Select-Object -First 1
-
-          if (!$directMlDll) {
-            throw "DirectML.dll was not found in the NuGet package."
-          }
-
+          if (!$directMlDll) { throw "x64 DirectML.dll was not found in the NuGet package." }
+          Write-Host "Selected x64 DirectML: $($directMlDll.FullName)"
           "ORT_NATIVE_DIR=$ortNative" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "DIRECTML_DLL_PATH=$($directMlDll.FullName)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-
           $ortDestination = Join-Path $env:GITHUB_WORKSPACE "third_party\onnxruntime-directml\1.23.0\runtimes\win-x64\native"
           New-Item -ItemType Directory -Force -Path $ortDestination | Out-Null
           Copy-Item (Join-Path $ortNative "onnxruntime.dll") $ortDestination -Force
@@ -148,45 +99,20 @@ jobs:
         shell: pwsh
         run: |
           $sherpaLib = Join-Path $env:GITHUB_WORKSPACE "third_party\sherpa-onnx-directml\install\lib"
-
-          if (!(Test-Path (Join-Path $sherpaLib "sherpa-onnx-c-api.lib"))) {
-            throw "Sherpa DirectML import library is missing."
-          }
-
-          if (!(Test-Path (Join-Path $env:ORT_NATIVE_DIR "onnxruntime.dll"))) {
-            throw "ONNX Runtime DLL is missing."
-          }
-
+          if (!(Test-Path (Join-Path $sherpaLib "sherpa-onnx-c-api.lib"))) { throw "Sherpa DirectML import library is missing." }
+          if (!(Test-Path (Join-Path $env:ORT_NATIVE_DIR "onnxruntime.dll"))) { throw "ONNX Runtime DLL is missing." }
           "SHERPA_ONNX_LIB_DIR=$sherpaLib" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-
-          # Stage runtime DLLs before the Rust build.
           $runtimeDir = Join-Path $env:GITHUB_WORKSPACE "src-tauri\resources\win-runtime"
           New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
-
-          Get-ChildItem $sherpaLib -Filter "*.dll" -File |
-            ForEach-Object {
-              Copy-Item $_.FullName $runtimeDir -Force
-            }
-
+          Get-ChildItem $sherpaLib -Filter "*.dll" -File | ForEach-Object { Copy-Item $_.FullName $runtimeDir -Force }
           Get-ChildItem $env:ORT_NATIVE_DIR -Filter "*.dll" -File |
             Where-Object { $_.Name -ne "onnxruntime.dll" } |
-            ForEach-Object {
-              Copy-Item $_.FullName $runtimeDir -Force
-            }
-
-          Copy-Item (Join-Path $env:ORT_NATIVE_DIR "onnxruntime.dll") `
-            (Join-Path $runtimeDir "onnxruntime_ort.dll") -Force
-
+            ForEach-Object { Copy-Item $_.FullName $runtimeDir -Force }
+          Copy-Item (Join-Path $env:ORT_NATIVE_DIR "onnxruntime.dll") (Join-Path $runtimeDir "onnxruntime_ort.dll") -Force
           Copy-Item $env:DIRECTML_DLL_PATH $runtimeDir -Force
-
           Write-Host "Staged Windows runtime DLLs:"
-          Get-ChildItem $runtimeDir -Filter "*.dll" -File |
-            Select-Object -ExpandProperty Name
-
-          if (!(Get-ChildItem $runtimeDir -Filter "*.dll" -File)) {
-            throw "No Windows runtime DLL files were staged."
-          }
-
+          Get-ChildItem $runtimeDir -Filter "*.dll" -File | Select-Object -ExpandProperty Name
+          if (!(Get-ChildItem $runtimeDir -Filter "*.dll" -File)) { throw "No Windows runtime DLL files were staged." }
           $profileDir = Join-Path $env:GITHUB_WORKSPACE "src-tauri\target-fast\release"
           New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
           Copy-Item $env:DIRECTML_DLL_PATH $profileDir -Force
@@ -198,37 +124,21 @@ jobs:
         shell: pwsh
         run: |
           $profile = Join-Path $env:GITHUB_WORKSPACE "src-tauri\target-fast\release"
-
-          if (!(Test-Path (Join-Path $profile "open-clipper.exe"))) {
-            throw "OpenClip executable was not produced."
-          }
-
+          if (!(Test-Path (Join-Path $profile "open-clipper.exe"))) { throw "OpenClip executable was not produced." }
           Get-ChildItem $env:ORT_NATIVE_DIR -Filter "*.dll" -File |
             Where-Object { $_.Name -ne "onnxruntime.dll" } |
-            ForEach-Object {
-              Copy-Item $_.FullName $profile -Force
-            }
-
+            ForEach-Object { Copy-Item $_.FullName $profile -Force }
           Copy-Item $env:DIRECTML_DLL_PATH $profile -Force
-
           $package = Join-Path $env:GITHUB_WORKSPACE "dist\OpenClip-Windows"
           New-Item -ItemType Directory -Force -Path $package | Out-Null
-
           Copy-Item (Join-Path $profile "open-clipper.exe") $package
-
-          Get-ChildItem $profile -Filter "*.dll" -File |
-            ForEach-Object {
-              Copy-Item $_.FullName $package -Force
-            }
-
+          Get-ChildItem $profile -Filter "*.dll" -File | ForEach-Object { Copy-Item $_.FullName $package -Force }
           $models = Join-Path $env:GITHUB_WORKSPACE "src-tauri\resources\models\clipper-vision"
-
           if (Test-Path $models) {
             $modelDestination = Join-Path $package "resources\models\clipper-vision"
             New-Item -ItemType Directory -Force -Path $modelDestination | Out-Null
             Copy-Item "$models\*" $modelDestination -Recurse -Force
           }
-
           $readme = @"
           OpenClip Windows build
 
@@ -238,12 +148,8 @@ jobs:
           Windows may display a security warning.
           Keep the DLL files and resources folder beside the executable.
           "@
-
           Set-Content -Path (Join-Path $package "README.txt") -Value $readme
-
-          Compress-Archive -Path "$package\*" `
-            -DestinationPath (Join-Path $env:GITHUB_WORKSPACE "dist\OpenClip-Windows.zip") `
-            -Force
+          Compress-Archive -Path "$package\*" -DestinationPath (Join-Path $env:GITHUB_WORKSPACE "dist\OpenClip-Windows.zip") -Force
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
